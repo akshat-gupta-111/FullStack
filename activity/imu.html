@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>MPU6050 Local Visualizer</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; padding: 20px; font-family: sans-serif; background: #f4f6f9; height: 100vh; display: flex; flex-direction: column; gap: 10px; }
+        .controls { display: flex; gap: 15px; align-items: center; background: white; padding: 10px; border-radius: 6px; border: 1px solid #ccc; }
+        .viewport-container { width: 100%; flex-grow: 1; background: #222; border-radius: 6px; position: relative; overflow: hidden; }
+        canvas { width: 100%; height: 100%; display: block; }
+    </style>
+</head>
+<body>
+
+    <div class="controls">
+        <select id="baudrate">
+            <option value="115200" selected>115200</option>
+            <option value="9600">9600</option>
+        </select>
+        <button id="connectBtn">Connect Arduino</button>
+        <span>Pitch: <b id="pitchDisplay">0.0</b>°</span> | 
+        <span>Roll: <b id="rollDisplay">0.0</b>°</span> |
+        <span>Yaw (Heading): <b id="yawDisplay">0.0</b>°</span> |
+        <span>Ax: <b id="axDisplay">0.00</b>g</span> | 
+        <span>Ay: <b id="ayDisplay">0.00</b>g</span> |
+        <span>Az: <b id="azDisplay">0.00</b>g</span>
+    </div>
+
+    <div class="viewport-container">
+        <canvas id="tiltCanvas"></canvas>
+    </div>
+
+<script>
+    let port = null, reader = null, keepReading = true;
+    let pitch = 0, roll = 0, yaw = 0, ax = 0, ay = 0, az = 0;
+    let inputBuffer = "";
+
+    const connectBtn = document.getElementById('connectBtn'), baudrateSelect = document.getElementById('baudrate');
+    const pitchDisplay = document.getElementById('pitchDisplay'), rollDisplay = document.getElementById('rollDisplay'), yawDisplay = document.getElementById('yawDisplay');
+    const axDisplay = document.getElementById('axDisplay'), ayDisplay = document.getElementById('ayDisplay'), azDisplay = document.getElementById('azDisplay');
+    
+    const canvas = document.getElementById('tiltCanvas');
+    const ctx = canvas.getContext('2d');
+
+    function resizeCanvas() {
+        canvas.width = canvas.parentElement.clientWidth;
+        canvas.height = canvas.parentElement.clientHeight;
+        drawVisuals();
+    }
+
+    function drawVisuals() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        
+        const cx = canvas.width / 2;
+        const cy = canvas.height / 2;
+        const size = Math.min(canvas.width, canvas.height) * 0.25;
+
+        // Convert tracking values into radians
+        const pitchRad = (pitch * Math.PI) / 180;
+        const rollRad = (roll * Math.PI) / 180;
+        const yawRad = (yaw * Math.PI) / 180;
+
+        // --- DRAW INDICATOR 1: Pitch & Roll Horizon Box ---
+        ctx.save();
+        ctx.translate(cx - (size * 1.2), cy); // Shift block leftward
+        ctx.rotate(-rollRad);
+
+        ctx.strokeStyle = '#555';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(-size, -size * 0.1, size * 2, size * 0.2);
+
+        ctx.strokeStyle = '#000000';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(-size, 0); ctx.lineTo(size, 0); // Flat line
+        ctx.moveTo(0, -size * 0.4 + (pitch * 2)); ctx.lineTo(0, size * 0.4 + (pitch * 2)); // Vertical pitch line
+        ctx.stroke();
+        ctx.restore();
+
+        // --- DRAW INDICATOR 2: Yaw Rotational Compass Dial ---
+        ctx.save();
+        ctx.translate(cx + (size * 1.2), cy); // Shift block rightward
+        ctx.rotate(-yawRad); // Rotate drawing perspective based on Integrated Yaw tracking metric
+
+        // External compass framework bounds circle
+        ctx.strokeStyle = '#555';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, size * 0.8, 0, 2 * Math.PI);
+        ctx.stroke();
+
+        // Draw compass direction pointers
+        ctx.strokeStyle = '#ff0044'; // Red pointer indicator towards the "North / Front" heading angle
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, -size * 0.7);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#000000'; // Black spine indicator towards the "South / Back" heading angle
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, size * 0.7);
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    async function connect() {
+        try {
+            port = await navigator.serial.requestPort();
+            await port.open({ baudRate: parseInt(baudrateSelect.value) });
+            connectBtn.textContent = "Disconnect";
+            keepReading = true;
+            readSerial();
+        } catch (e) { alert("Failed: " + e.message); }
+    }
+
+    async function readSerial() {
+        const decoder = new TextDecoderStream();
+        port.readable.pipeTo(decoder.writable); 
+        reader = decoder.readable.getReader();
+        
+        let startTag = "[DATA_START]";
+        let endTag = "[DATA_END]";
+
+        try {
+            while (port.readable && keepReading) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                if (value) {
+                    inputBuffer += value;
+                    
+                    while (inputBuffer.includes(startTag) && inputBuffer.includes(endTag)) {
+                        let startIndex = inputBuffer.indexOf(startTag);
+                        let endIndex = inputBuffer.indexOf(endTag, startIndex);
+                        
+                        if (endIndex > startIndex) {
+                            let dataString = inputBuffer.substring(startIndex + startTag.length, endIndex);
+                            let values = dataString.split(',');
+                            
+                            // Expecting 6 items: pitch, roll, yaw, ax, ay, az
+                            if (values.length === 6) {
+                                let p = parseFloat(values[0]);
+                                let r = parseFloat(values[1]);
+                                let y = parseFloat(values[2]);
+                                let x = parseFloat(values[3]);
+                                let my = parseFloat(values[4]);
+                                let mz = parseFloat(values[5]);
+                                
+                                if (!isNaN(p) && !isNaN(r) && !isNaN(y)) {
+                                    pitch = p; roll = r; yaw = y; ax = x; ay = my; az = mz;
+                                    
+                                    pitchDisplay.textContent = pitch.toFixed(1);
+                                    rollDisplay.textContent = roll.toFixed(1);
+                                    yawDisplay.textContent = yaw.toFixed(1);
+                                    axDisplay.textContent = ax.toFixed(2);
+                                    ayDisplay.textContent = ay.toFixed(2);
+                                    azDisplay.textContent = az.toFixed(2);
+
+                                    drawVisuals();
+                                }
+                            }
+                            inputBuffer = inputBuffer.substring(endIndex + endTag.length);
+                        } else {
+                            inputBuffer = inputBuffer.substring(startIndex + 1);
+                        }
+                    }
+                    if (inputBuffer.length > 1000) inputBuffer = "";
+                }
+            }
+        } catch (e) {}
+    }
+
+    async function disconnect() {
+        keepReading = false;
+        if (reader) await reader.cancel();
+        if (port) { try { await port.close(); } catch(e){} port = null; }
+        connectBtn.textContent = "Connect Arduino";
+    }
+
+    connectBtn.addEventListener('click', () => port ? disconnect() : connect());
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+</script>
+</body>
+</html>
