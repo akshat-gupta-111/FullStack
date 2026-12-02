@@ -8,7 +8,10 @@ function renderCard(card) {
     const customDiv = document.createElement("div");
     customDiv.className = "card";
     customDiv.textContent = `Task-Name : ${card.task} with priority : ${card.priority}`;
-
+    const cross = document.createElement("p");
+    cross.textContent = `X`;
+    cross.id = "cross";
+    customDiv.append(cross);
     targetDiv.append(customDiv);
 }
 
@@ -31,3 +34,13 @@ form.addEventListener(
 for (const card of cards) {
     renderCard(card);
 }
+
+
+const deleteCard = document.getElementById('cross');
+
+deleteCard.addEventListener(
+    "click", (event) => {
+        const btn = event.currentTag();
+        console.log(btn);
+    }
+)
