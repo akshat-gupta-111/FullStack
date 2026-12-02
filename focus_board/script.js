@@ -20,7 +20,7 @@ function renderCard(card) {
 
         const index = cards.indexOf(card);
         if (index > -1) {
-            cards.splice(index, 1);
+            cards = [...cards].splice(index, 1);
         }
     });
 
