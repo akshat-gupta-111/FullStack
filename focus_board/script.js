@@ -10,8 +10,20 @@ function renderCard(card) {
     customDiv.textContent = `Task-Name : ${card.task} with priority : ${card.priority}`;
     const cross = document.createElement("p");
     cross.textContent = `X`;
-    cross.id = "cross";
+    cross.className = "cross"; 
     customDiv.append(cross);
+    cross.addEventListener("click", (event) => {
+      
+        const cardElement = event.currentTarget.parentElement;
+
+        cardElement.remove();
+
+        const index = cards.indexOf(card);
+        if (index > -1) {
+            cards.splice(index, 1);
+        }
+    });
+
     targetDiv.append(customDiv);
 }
 
@@ -34,13 +46,3 @@ form.addEventListener(
 for (const card of cards) {
     renderCard(card);
 }
-
-
-const deleteCard = document.getElementById('cross');
-
-deleteCard.addEventListener(
-    "click", (event) => {
-        const btn = event.currentTag();
-        console.log(btn);
-    }
-)
